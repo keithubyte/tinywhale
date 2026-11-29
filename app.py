@@ -56,7 +56,7 @@ import share_image  # noqa: E402
 
 APP_NAME = "TinyWhale"
 APP_NAME_CN = "小鲸鱼"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 BASE_URL = "https://chat.deepseek.com"
 CONFIG_DIR = os.environ.get("DSD_CONFIG_DIR") or os.path.join(
     GLib.get_user_config_dir(), "deepseek-native")
@@ -284,10 +284,19 @@ button.confirm-delete:active { background-color: #C52F35; }
 }
 .search-pill {
     background: alpha(@theme_fg_color, 0.05);
-    border: none;
+    border: 1px solid transparent;
     border-radius: 10px;
     min-height: 30px;
 }
+.search-pill:focus,
+.search-pill:focus-within,
+.search-pill text:focus,
+.search-pill entry:focus {
+    outline: none;
+    border-color: transparent;
+    box-shadow: none;
+}
+.search-pill image { color: #4D6BFE; }
 .toolbar { background: transparent; }
 .pill {
     background: alpha(@theme_fg_color, 0.04);
@@ -1302,9 +1311,10 @@ def inline_markup(text: str, source_urls: dict[int, str] | None = None,
     mono_size = FONT_CONFIG["mono"]["size"]
     mono_size_attr = ' font_size="%dpt"' % mono_size if mono_size else ""
     for index, code in enumerate(codes):
-        span = ('<span background="%s" foreground="%s" font_family="%s"%s>'
-                '\u2009%s\u2009</span>') % (
-                    code_bg, code_fg, mono_family, mono_size_attr, html.escape(code))
+        span = ('<span background="%s" bgalpha="35%%" foreground="%s" '
+                'font_family="%s"%s>\u2009%s\u2009</span>') % (
+                    code_bg, code_fg, mono_family, mono_size_attr,
+                    html.escape(code))
         text = text.replace(f"\u0001{index}\u0001", span)
     math_family = "DejaVu Serif"
     math_size = math_em_size()
@@ -4580,6 +4590,112 @@ class MainWindow(Gtk.ApplicationWindow):
         row.menu_pin = pin
         return button
 
+    def _promote_current_chat_row(self):
+        chat_id = getattr(self, "chat_id", None)
+        if not chat_id:
+            return
+        row = None
+        for candidate in self._chat_rows():
+            if str(getattr(candidate, "chat_id", "")) == str(chat_id):
+                row = candidate
+                break
+        if row is None or getattr(row, "pinned", False):
+            return
+        try:
+            self.chat_list.remove(row)
+        except Exception:
+            return
+        today_header = None
+        rows = self._chat_rows()
+        for candidate in rows:
+            if getattr(candidate, "chat_title", None) is not None:
+                continue
+            child = candidate.get_child()
+            if isinstance(child, Gtk.Label) and child.get_text() == "今天":
+                today_header = candidate
+                break
+        if today_header is not None:
+            index = 0
+            for i, candidate in enumerate(self._chat_rows()):
+                if candidate is today_header:
+                    index = i + 1
+                    break
+            self.chat_list.insert(row, index)
+        else:
+            index = 0
+            rows = self._chat_rows()
+            if rows:
+                first_child = rows[0].get_child()
+                if (isinstance(first_child, Gtk.Label)
+                        and first_child.get_text() == "置顶"):
+                    index = 1
+                    while (index < len(rows)
+                           and getattr(rows[index], "chat_title", None) is not None):
+                        index += 1
+            header = self._make_group_header("今天")
+            self.chat_list.insert(header, index)
+            self.chat_list.insert(row, index + 1)
+        try:
+            row.subtitle_label.set_text(datetime.now().strftime("%m-%d %H:%M"))
+        except Exception:
+            pass
+        self._normalize_chat_groups()
+
+    def _normalize_chat_groups(self):
+        """把分组固定为置顶、今天、昨天、7 天内、更早，并合并重复分组。"""
+        order = ["置顶", "今天", "昨天", "7 天内", "更早"]
+        sections = {}
+        sequence = []
+        current = None
+        for row in self._chat_rows():
+            if getattr(row, "chat_title", None) is None:
+                child = row.get_child()
+                title = (child.get_text()
+                         if isinstance(child, Gtk.Label) else "")
+                if title in sections:
+                    current = sections[title]
+                    continue
+                current = {"title": title, "header": row, "rows": []}
+                sections[title] = current
+                sequence.append(current)
+            elif current is not None:
+                current["rows"].append(row)
+        if not sequence:
+            return
+        ordered = [sections[title] for title in order if title in sections]
+        ordered.extend(section for section in sequence
+                       if section["title"] not in order)
+        selected = self.chat_list.get_selected_row()
+        selected_id = getattr(selected, "chat_id", None)
+        while (child := self.chat_list.get_first_child()) is not None:
+            self.chat_list.remove(child)
+        last_title = None
+        for section in ordered:
+            if not section["rows"]:
+                continue
+            self.chat_list.append(section["header"])
+            for row in section["rows"]:
+                self.chat_list.append(row)
+            last_title = section["title"]
+        self._last_group = last_title
+        if selected_id is not None:
+            for row in self._chat_rows():
+                if str(getattr(row, "chat_id", "")) == str(selected_id):
+                    self.chat_list.select_row(row)
+                    break
+
+    def _cleanup_empty_group_headers(self):
+        rows = self._chat_rows()
+        for index, row in enumerate(rows):
+            if getattr(row, "chat_title", None) is not None:
+                continue
+            nxt = rows[index + 1] if index + 1 < len(rows) else None
+            if nxt is None or getattr(nxt, "chat_title", None) is None:
+                try:
+                    self.chat_list.remove(row)
+                except Exception:
+                    pass
+
     def _insert_pending_chat_row(self):
         if self._pending_chat_row is not None:
             return
@@ -4609,6 +4725,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self.chat_list.insert(self._make_group_header("今天"), 0)
         self.chat_list.insert(row, 1 if not has_today else 1)
         self._pending_chat_row = row
+        self._normalize_chat_groups()
         self.chat_list.select_row(row)
 
     def _drop_pending_chat_row(self):
@@ -6148,6 +6265,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.send_button.set_visible(False)
         self.stop_button.set_visible(True)
         self.cancel_event.clear()
+        if not self.demo:
+            self._promote_current_chat_row()
         # 布局完成后多滚动几次，确保消息发出后立刻看到自己刚发的消息。
         self._scroll_bottom()
         GLib.timeout_add(40, self._scroll_bottom)
@@ -6486,7 +6605,6 @@ class MainWindow(Gtk.ApplicationWindow):
                           and not self.stream_text.strip()))
             self.current_assistant.meta["text"] = self.stream_text
             self.current_assistant.meta["reasoning"] = self.stream_reasoning
-            self._scroll_bottom()
         return False
 
     def _on_stream_error(self, message, auth):
