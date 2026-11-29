@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import html
+import math
 import json
 import os
 import re
@@ -56,7 +57,7 @@ import share_image  # noqa: E402
 
 APP_NAME = "TinyWhale"
 APP_NAME_CN = "小鲸鱼"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 BASE_URL = "https://chat.deepseek.com"
 CONFIG_DIR = os.environ.get("DSD_CONFIG_DIR") or os.path.join(
     GLib.get_user_config_dir(), "deepseek-native")
@@ -109,6 +110,7 @@ entry > text > selection {
     color: #ffffff;
 }
 @define-color chat_bg mix(@theme_bg_color, #4D6BFE, 0.02);
+@define-color sidebar_bg mix(@theme_base_color, @theme_fg_color, 0.04);
 
 /* 全应用隐藏滚动条，保留滚轮 / 触控板 / 键盘滚动。 */
 scrollbar, scrollbar.vertical, scrollbar.horizontal {
@@ -133,7 +135,7 @@ scrollbar slider, scrollbar.vertical slider, scrollbar.horizontal slider {
     box-shadow: none;
 }
 window {
-    background: @chat_bg;
+    background: @theme_base_color;
     color: @theme_fg_color;
     border-radius: 18px;
 }
@@ -182,26 +184,36 @@ button.icon-button {
 button.icon-button:hover { background: alpha(@theme_fg_color, 0.09); }
 .sidebar-card {
     background: @theme_base_color;
-    border-radius: 18px;
-    box-shadow: 0 8px 26px alpha(black, 0.07);
+    border-radius: 0;
+    box-shadow: none;
+    border-right: 1px solid alpha(@theme_fg_color, 0.07);
 }
 .sidebar-card scrolledwindow,
 .sidebar-card list,
 .sidebar-card viewport { background: transparent; }
 .chat-list row {
-    padding: 8px 10px;
-    border-radius: 12px;
-    margin: 1px 6px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    margin: 1px 8px;
 }
-.chat-list row:hover { background: alpha(@theme_fg_color, 0.04); }
+.chat-list row:hover { background: alpha(@theme_fg_color, 0.045); }
+.chat-list row.group-row,
+.chat-list row.group-row:hover,
+.chat-list row.group-row:selected,
+.chat-list row.group-row:focus {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
 .chat-list row:selected {
-    background: alpha(#4D6BFE, 0.12);
-    box-shadow: inset 3px 0 0 #4D6BFE;
+    background: @theme_base_color;
+    border: 1px solid alpha(@theme_fg_color, 0.07);
+    box-shadow: 0 2px 8px alpha(black, 0.07);
     color: @theme_fg_color;
 }
 .chat-list row:selected .chat-title,
 .chat-list row:selected .chat-preview { color: @theme_fg_color; }
-.chat-title { font-weight: 600; font-size: 0.95em; }
+.chat-title { font-weight: 600; font-size: 0.92em; }
 .chat-preview { font-size: 0.8em; color: alpha(@theme_fg_color, 0.50); }
 menubutton.chat-more > button {
     background: transparent;
@@ -283,20 +295,21 @@ button.confirm-delete:active { background-color: #C52F35; }
     padding: 5px 8px;
 }
 .search-pill {
-    background: alpha(@theme_fg_color, 0.05);
-    border: 1px solid transparent;
-    border-radius: 10px;
-    min-height: 30px;
+    background: @theme_base_color;
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+    border-radius: 11px;
+    min-height: 34px;
+    padding: 0 10px;
 }
 .search-pill:focus,
 .search-pill:focus-within,
 .search-pill text:focus,
 .search-pill entry:focus {
     outline: none;
-    border-color: transparent;
+    border-color: alpha(@theme_fg_color, 0.14);
     box-shadow: none;
 }
-.search-pill image { color: #4D6BFE; }
+.search-pill image { color: alpha(@theme_fg_color, 0.38); }
 .toolbar { background: transparent; }
 .pill {
     background: alpha(@theme_fg_color, 0.04);
@@ -324,7 +337,7 @@ button.confirm-delete:active { background-color: #C52F35; }
     box-shadow: none;
 }
 .bubble-user {
-    background: alpha(#4D6BFE, 0.12);
+    background: alpha(@theme_fg_color, 0.055);
     border-radius: 18px;
     padding: 10px 14px;
     box-shadow: none;
@@ -352,9 +365,9 @@ button.confirm-delete:active { background-color: #C52F35; }
 .attachment-name { font-size: 0.9em; }
 .input-frame {
     background: @theme_base_color;
-    border-radius: 18px;
-    border: 1px solid alpha(@theme_fg_color, 0.08);
-    box-shadow: 0 10px 30px alpha(black, 0.07);
+    border-radius: 16px;
+    border: 1px solid alpha(@theme_fg_color, 0.07);
+    box-shadow: none;
 }
 .input-frame textview,
 .input-frame text,
@@ -419,7 +432,68 @@ scrolledwindow { background: transparent; }
     color: alpha(@theme_fg_color, 0.45);
     padding: 10px 12px 4px;
 }
-.brand-title { font-size: 18px; font-weight: 700; color: #4D6BFE; }
+.brand-title { font-size: 17px; font-weight: 700; color: @theme_fg_color; }
+.brand-logo {
+    background: #4D6BFE;
+    border-radius: 9px;
+    min-width: 34px;
+    min-height: 34px;
+}
+.assistant-avatar {
+    background: #4D6BFE;
+    border-radius: 7px;
+    min-width: 24px;
+    min-height: 24px;
+}
+.brand-sub {
+    font-size: 0.7em;
+    color: alpha(@theme_fg_color, 0.52);
+    background: alpha(@theme_fg_color, 0.07);
+    border-radius: 5px;
+    padding: 1px 5px;
+}
+.search-kbd {
+    font-size: 0.68em;
+    color: alpha(@theme_fg_color, 0.38);
+    background: alpha(@theme_fg_color, 0.055);
+    border: 1px solid alpha(@theme_fg_color, 0.07);
+    border-radius: 5px;
+    padding: 1px 5px;
+}
+.profile-card {
+    background: @theme_base_color;
+    border: 1px solid alpha(@theme_fg_color, 0.08);
+    border-radius: 14px;
+    box-shadow: none;
+    padding: 5px 10px;
+    min-height: 48px;
+}
+.account-button {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    border-radius: 8px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    color: alpha(@theme_fg_color, 0.36);
+}
+.account-button:hover { background: alpha(@theme_fg_color, 0.07); }
+.chat-header-action {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    border-radius: 8px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+}
+.chat-header-action:hover { background: alpha(@theme_fg_color, 0.07); }
+.chat-header-title { font-size: 19px; font-weight: 700; }
+.message-count {
+    font-size: 0.75em;
+    color: alpha(@theme_fg_color, 0.42);
+}
 .titlebar-title {
     font-size: 0.95em;
     font-weight: 600;
@@ -436,8 +510,8 @@ scrolledwindow { background: transparent; }
     padding: 0;
     -gtk-icon-size: 40px;
 }
-.profile-name { font-weight: 600; font-size: 0.92em; }
-.profile-sub { font-size: 0.75em; color: alpha(@theme_fg_color, 0.5); }
+.profile-name { font-weight: 700; font-size: 1.06em; }
+.profile-sub { font-size: 0.8em; color: alpha(@theme_fg_color, 0.42); }
 .footer-note { font-size: 0.75em; color: alpha(@theme_fg_color, 0.45); }
 .settings-section {
     background: alpha(@theme_fg_color, 0.035);
@@ -480,22 +554,39 @@ button.settings-about {
 }
 button.settings-about:hover { background: alpha(@theme_fg_color, 0.065); }
 .input-pill {
-    background: alpha(#4D6BFE, 0.04);
-    border: 1px solid alpha(#4D6BFE, 0.28);
+    background: @theme_base_color;
+    border: 1px solid alpha(@theme_fg_color, 0.13);
     border-radius: 999px;
-    color: #4D6BFE;
-    padding: 2px 12px;
-    font-size: 0.9em;
+    color: alpha(@theme_fg_color, 0.92);
+    padding: 8px 16px;
+    min-height: 0;
+    min-width: 0;
+    font-size: 0.92em;
+    font-weight: 500;
     box-shadow: none;
 }
-.input-pill:checked { background: alpha(#4D6BFE, 0.16); }
-.input-pill image { color: #4D6BFE; }
+.input-pill:hover { background: alpha(@theme_fg_color, 0.035); }
+.input-pill:checked {
+    background: alpha(#4D6BFE, 0.06);
+    border-color: alpha(#4D6BFE, 0.28);
+    color: #3559E8;
+}
+.input-pill image {
+    color: alpha(@theme_fg_color, 0.88);
+    -gtk-icon-size: 18px;
+}
+.input-pill:checked image { color: #3559E8; }
+.pill-atom {
+    font-size: 18px;
+    color: alpha(@theme_fg_color, 0.88);
+}
+.input-pill:checked .pill-atom { color: #3559E8; }
 .send-circle {
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 40px;
+    min-height: 40px;
     border-radius: 999px;
-    background: alpha(#4D6BFE, 0.18);
-    color: #4D6BFE;
+    background: #4D4DF6;
+    color: #ffffff;
     padding: 0;
     border: 0;
     outline: none;
@@ -503,12 +594,12 @@ button.settings-about:hover { background: alpha(@theme_fg_color, 0.065); }
 }
 .send-circle:disabled { opacity: 1; }
 .send-circle.send-active {
-    background: #4D6BFE;
+    background: #4D4DF6;
     color: #ffffff;
     box-shadow: none;
 }
-.send-circle.send-idle { background: alpha(#4D6BFE, 0.18); color: #4D6BFE; }
-.send-circle.send-idle:hover { background: alpha(#4D6BFE, 0.26); }
+.send-circle.send-idle { background: #4D4DF6; color: #ffffff; }
+.send-circle.send-idle:hover { background: #4141E8; }
 .stop-circle { background: alpha(@theme_fg_color, 0.14); color: @theme_fg_color; box-shadow: none; }
 .stop-circle:disabled { opacity: 1; }
 .list-fade {
@@ -532,7 +623,7 @@ button.settings-about:hover { background: alpha(@theme_fg_color, 0.065); }
         alpha(@chat_bg, 0.0) 100%
     );
 }
-.input-placeholder { color: alpha(@theme_fg_color, 0.45); font-size: 1.02em; }
+.input-placeholder { color: alpha(@theme_fg_color, 0.42); font-size: 1.05em; }
 button.attach-flat {
     background: transparent;
     border: 0;
@@ -555,12 +646,13 @@ menubutton.attach-flat > button {
     min-width: 24px;
     min-height: 24px;
 }
-button.attach-flat image { -gtk-icon-size: 20px; }
+button.attach-flat image { -gtk-icon-size: 22px; }
 paned > separator { background: transparent; min-width: 0; min-height: 0; box-shadow: none; border: none; }
 .empty-title { font-size: 25px; font-weight: 700; }
 .empty-subtitle { font-size: 0.9em; color: alpha(@theme_fg_color, 0.55); }
 .doc .msg-body { font-size: 1.03em; }
-.minimal .msg-role { opacity: 0; min-height: 0; margin: 0; padding: 0; }
+.minimal .msg-role,
+.minimal .msg-role-row { opacity: 0; min-height: 0; margin: 0; padding: 0; }
 .h1 { font-size: 1.45em; font-weight: 700; }
 .h2 { font-size: 1.25em; font-weight: 700; }
 .h3 { font-size: 1.1em; font-weight: 700; }
@@ -914,6 +1006,9 @@ def build_font_css(fonts: dict) -> str:
     if mono_size:
         rules.append(".code-text, .code-plain { font-size: %dpt; }" % mono_size)
         rules.append(".code-lang { font-size: %dpt; }" % max(8, round(mono_size * 0.8)))
+    ui_size = fonts["ui"]["size"] or 12
+    rules.append(".input-pill, .input-pill-label { font-size: %dpt; }"
+                 % max(8, round(ui_size * 0.92)))
     return "\n".join(rules)
 
 
@@ -1628,6 +1723,37 @@ _CODE_KEYWORDS = {
             "count", "sum", "avg", "min", "max", "null", "is", "like", "in"),
 }
 _CODE_KEYWORDS["generic"] = tuple(sorted(set().union(*_CODE_KEYWORDS.values())))
+
+
+def white_app_icon_texture(pixel_size=24):
+    """把蓝色鲸鱼图标转成白色版本，用于蓝色圆角底。"""
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "assets", "app-icon.png")
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+            path, pixel_size, pixel_size, True)
+        pixbuf = pixbuf.copy()
+        width = pixbuf.get_width()
+        height = pixbuf.get_height()
+        stride = pixbuf.get_rowstride()
+        channels = pixbuf.get_n_channels()
+        pixels = bytearray(pixbuf.get_pixels())
+        for y in range(height):
+            row = y * stride
+            for x in range(width):
+                offset = row + x * channels
+                if channels == 4 and pixels[offset + 3] > 0:
+                    pixels[offset] = 255
+                    pixels[offset + 1] = 255
+                    pixels[offset + 2] = 255
+        white = GdkPixbuf.Pixbuf.new_from_bytes(
+            GLib.Bytes.new(bytes(pixels)), GdkPixbuf.Colorspace.RGB,
+            True, 8, width, height, stride)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            return Gdk.Texture.new_for_pixbuf(white)
+    except Exception:
+        return None
 
 
 def _language_key(lang: str) -> str:
@@ -2763,13 +2889,30 @@ class MessageView(Gtk.Box):
         self.bubble = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.append(self.bubble)
 
+        self.role_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                                spacing=7, valign=Gtk.Align.CENTER)
+        self.role_row.add_css_class("msg-role-row")
+        if role == "assistant":
+            try:
+                avatar_path = os.path.join(
+                    os.path.dirname(os.path.abspath(__file__)),
+                    "assets", "avatar-user-badge-40.png")
+                avatar_texture = Gdk.Texture.new_from_filename(avatar_path)
+                avatar = Gtk.Image.new_from_paintable(avatar_texture)
+                avatar.set_pixel_size(24)
+                avatar.set_valign(Gtk.Align.CENTER)
+                self.role_row.append(avatar)
+            except Exception:
+                pass
         self.role_label = Gtk.Label(
             label="你" if role == "user" else "DeepSeek",
             xalign=0,
         )
         self.role_label.add_css_class("msg-role")
-        self.role_label.set_visible(False)
-        self.bubble.append(self.role_label)
+        self.role_label.set_visible(role == "assistant")
+        self.role_row.append(self.role_label)
+        self.role_row.set_visible(role == "assistant")
+        self.bubble.append(self.role_row)
 
         self.thinking = Gtk.Label(label="正在思考…", xalign=0)
         self.thinking.add_css_class("msg-thinking")
@@ -3317,13 +3460,74 @@ def save_widget_png(widget, path: str) -> bool:
         return False
 
 
+def make_pill_icon(icon_name: str, toggle: Gtk.ToggleButton) -> Gtk.Widget:
+    """用矢量绘制输入区的两个图标，保证任何缩放下都清晰。"""
+    import cairo as cairo_module
+    area = Gtk.DrawingArea()
+    area.set_size_request(20, 20)
+    area.set_halign(Gtk.Align.CENTER)
+    area.set_valign(Gtk.Align.CENTER)
+
+    def sparkle(cr, cx, cy, radius):
+        inner = radius * 0.22
+        cr.move_to(cx, cy - radius)
+        cr.curve_to(cx + inner, cy - inner, cx + inner, cy - inner,
+                    cx + radius, cy)
+        cr.curve_to(cx + inner, cy + inner, cx + inner, cy + inner,
+                    cx, cy + radius)
+        cr.curve_to(cx - inner, cy + inner, cx - inner, cy + inner,
+                    cx - radius, cy)
+        cr.curve_to(cx - inner, cy - inner, cx - inner, cy - inner,
+                    cx, cy - radius)
+        cr.close_path()
+        cr.fill()
+
+    def draw(_area, cr, width, height):
+        color = toggle.get_color()
+        cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+        cx, cy = width / 2.0, height / 2.0
+        if icon_name == "deep-think-symbolic":
+            cr.save()
+            cr.translate(cx - 1.2, cy + 0.8)
+            sparkle(cr, 0, 0, 6.6)
+            cr.restore()
+            cr.save()
+            cr.translate(cx + 5.2, cy - 5.0)
+            sparkle(cr, 0, 0, 3.2)
+            cr.restore()
+        else:
+            radius = min(width, height) * 0.39
+            cr.set_line_width(1.4)
+            cr.set_line_cap(cairo_module.LINE_CAP_ROUND)
+            cr.set_line_join(cairo_module.LINE_JOIN_ROUND)
+            cr.arc(cx, cy, radius, 0, math.tau)
+            cr.stroke()
+            cr.save()
+            cr.translate(cx, cy)
+            cr.scale(0.4, 1.0)
+            cr.arc(0, 0, radius, 0, math.tau)
+            cr.restore()
+            cr.stroke()
+            for offset_y in (-radius * 0.5, 0, radius * 0.5):
+                half = math.sqrt(max(0.0, radius * radius - offset_y * offset_y))
+                cr.move_to(cx - half, cy + offset_y)
+                cr.line_to(cx + half, cy + offset_y)
+                cr.stroke()
+    area.set_draw_func(draw)
+    toggle.connect("toggled", lambda *_: area.queue_draw())
+    return area
+
+
 def make_pill_toggle(label: str, icon_name: str) -> Gtk.ToggleButton:
     button = Gtk.ToggleButton()
     button.add_css_class("input-pill")
-    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6,
-                  halign=Gtk.Align.CENTER)
-    box.append(Gtk.Image.new_from_icon_name(icon_name))
-    box.append(Gtk.Label(label=label))
+    button.set_valign(Gtk.Align.CENTER)
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7,
+                  halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+    box.append(make_pill_icon(icon_name, button))
+    pill_label = Gtk.Label(label=label)
+    pill_label.add_css_class("input-pill-label")
+    box.append(pill_label)
     button.set_child(box)
     return button
 
@@ -3412,8 +3616,6 @@ class MainWindow(Gtk.ApplicationWindow):
                 "changed::color-scheme", self._on_system_theme_changed)
         except Exception:
             self._interface_settings = None
-        if self.demo:
-            self.search_entry.set_visible(False)
         if os.environ.get("DSD_SEARCH"):
             self.search_toggle.set_active(True)
 
@@ -3468,6 +3670,12 @@ class MainWindow(Gtk.ApplicationWindow):
         header = Gtk.HeaderBar()
         header.set_show_title_buttons(True)
         header.set_title_widget(Gtk.Box())
+        self.titlebar_sidebar_slot = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6,
+            margin_start=12, margin_end=8)
+        self.titlebar_sidebar_slot.set_size_request(254, -1)
+        self.titlebar_sidebar_slot.set_hexpand(False)
+        header.pack_start(self.titlebar_sidebar_slot)
         def titlebar_icon(icon_name, tooltip, callback):
             button = Gtk.Button()
             button.add_css_class("titlebar-icon")
@@ -3481,14 +3689,18 @@ class MainWindow(Gtk.ApplicationWindow):
         self.theme_button = Gtk.Button()
         self.theme_button.add_css_class("titlebar-icon")
         self.theme_button.connect("clicked", self._toggle_theme)
-
-        titlebar_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        titlebar_actions.append(titlebar_icon(
-            "system-log-out-symbolic", "重新登录", self._request_relogin))
-        titlebar_actions.append(titlebar_icon(
+        self.theme_button.set_visible(True)
+        left_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        left_actions.append(titlebar_icon(
             "emblem-system-symbolic", "设置", self.open_settings))
-        titlebar_actions.append(self.theme_button)
-        header.pack_end(titlebar_actions)
+        left_actions.append(self.theme_button)
+        left_actions.append(titlebar_icon(
+            "system-log-out-symbolic", "重新登录", self._request_relogin))
+        left_actions.append(titlebar_icon(
+            "view-refresh-symbolic", "刷新会话列表", self._refresh_chats))
+        left_actions.append(titlebar_icon(
+            "edit-find-symbolic", "搜索历史对话", self._toggle_search))
+        self.titlebar_sidebar_slot.append(left_actions)
         self.set_titlebar(header)
         self._update_theme_icon()
 
@@ -3515,7 +3727,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         paned = Gtk.Paned.new(Gtk.Orientation.HORIZONTAL)
         self.paned = paned
-        paned.set_position(290)
+        paned.set_position(254)
         paned.set_vexpand(True)
         paned.set_resize_start_child(False)
         paned.set_shrink_start_child(False)
@@ -3524,37 +3736,12 @@ class MainWindow(Gtk.ApplicationWindow):
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         sidebar.add_css_class("sidebar")
         sidebar.add_css_class("sidebar-card")
-        sidebar.set_size_request(282, -1)
-        sidebar.set_margin_start(20)
-        sidebar.set_margin_end(4)
-        sidebar.set_margin_top(6)
-        sidebar.set_margin_bottom(20)
+        sidebar.set_size_request(254, -1)
+        sidebar.set_margin_start(0)
+        sidebar.set_margin_end(0)
+        sidebar.set_margin_top(0)
+        sidebar.set_margin_bottom(0)
         self.sidebar_widget = sidebar
-
-        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
-                        margin_start=12, margin_end=8, margin_top=10, margin_bottom=4)
-        self.date_label = Gtk.Label(label=self._today_label(), xalign=0)
-        self.date_label.add_css_class("date-label")
-        brand.append(self.date_label)
-        spacer = Gtk.Box()
-        spacer.set_hexpand(True)
-        brand.append(spacer)
-        self.search_button = Gtk.Button.new_from_icon_name("edit-find-symbolic")
-        self.search_button.add_css_class("attach-flat")
-        self.search_button.set_tooltip_text("搜索会话")
-        self.search_button.connect("clicked", lambda *_: self._toggle_search())
-        brand.append(self.search_button)
-        self.refresh_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
-        self.refresh_button.add_css_class("attach-flat")
-        self.refresh_button.set_tooltip_text("刷新会话列表")
-        self.refresh_button.connect("clicked", lambda *_: self._refresh_chats())
-        brand.append(self.refresh_button)
-        self.collapse_button = Gtk.Button.new_from_icon_name("sidebar-show-right-symbolic")
-        self.collapse_button.add_css_class("attach-flat")
-        self.collapse_button.set_tooltip_text("收起侧栏")
-        self.collapse_button.connect("clicked", lambda *_: self._toggle_sidebar())
-        brand.append(self.collapse_button)
-        sidebar.append(brand)
 
         new_btn = Gtk.Button(label="＋ 开启新对话")
         new_btn.add_css_class("primary-button")
@@ -3587,10 +3774,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.add_css_class("search-pill")
-        self.search_entry.set_placeholder_text("搜索会话…")
+        self.search_entry.set_placeholder_text("搜索历史对话")
+        self.search_entry.set_tooltip_text("搜索历史对话（Ctrl+K）")
         self.search_entry.set_margin_start(10)
         self.search_entry.set_margin_end(10)
-        self.search_entry.set_margin_bottom(6)
+        self.search_entry.set_margin_bottom(8)
         self.search_entry.set_visible(False)
         self.search_entry.connect("search-changed", self._on_search_changed)
         sidebar.append(self.search_entry)
@@ -3618,9 +3806,10 @@ class MainWindow(Gtk.ApplicationWindow):
         list_overlay.add_overlay(list_fade)
         sidebar.append(list_overlay)
 
-        profile = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
-                          margin_start=10, margin_end=6, margin_top=6, margin_bottom=8)
+        profile = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10,
+                          margin_start=10, margin_end=10, margin_top=8, margin_bottom=12)
         self.profile_row = profile
+        profile.add_css_class("profile-card")
         try:
             badge_path = os.path.join(
                 os.path.dirname(os.path.abspath(__file__)),
@@ -3633,44 +3822,54 @@ class MainWindow(Gtk.ApplicationWindow):
             self.profile_avatar.set_valign(Gtk.Align.CENTER)
         self.profile_avatar.add_css_class("avatar")
         profile.append(self.profile_avatar)
-        profile_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0,
+        profile_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
                                valign=Gtk.Align.CENTER)
-        self.profile_name = Gtk.Label(label="", xalign=0)
+        self.profile_name = Gtk.Label(
+            label="本地演示" if self.demo else "DeepSeek 用户", xalign=0)
         self.profile_name.add_css_class("profile-name")
         self.profile_name.set_ellipsize(Pango.EllipsizeMode.END)
-        self.profile_name.set_max_width_chars(18)
-        self.profile_sub = Gtk.Label(label="", xalign=0)
+        self.profile_name.set_max_width_chars(16)
+        self.profile_sub = Gtk.Label(
+            label="演示模式" if self.demo else "正在加载…", xalign=0)
         self.profile_sub.add_css_class("profile-sub")
         self.profile_sub.set_ellipsize(Pango.EllipsizeMode.END)
         self.profile_sub.set_max_width_chars(22)
         profile_text.append(self.profile_name)
         profile_text.append(self.profile_sub)
         profile.append(profile_text)
-        profile.set_visible(False)
+        profile_spacer = Gtk.Box()
+        profile_spacer.set_hexpand(True)
+        profile.append(profile_spacer)
+
+        self._update_theme_icon()
+        profile.set_visible(True)
         sidebar.append(profile)
 
         self.sidebar_visible = True
         paned.set_start_child(sidebar)
 
         chat_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        chat_area.add_css_class("chat-pane")
         paned.set_end_child(chat_area)
 
         chat_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
-                            margin_start=24, margin_end=24,
-                            margin_top=8, margin_bottom=2)
-        self.panel_button = Gtk.Button.new_from_icon_name("sidebar-show-right-symbolic")
-        self.panel_button.add_css_class("attach-flat")
-        self.panel_button.set_tooltip_text("展开侧栏")
-        self.panel_button.set_visible(False)
-        self.panel_button.connect("clicked", lambda *_: self._toggle_sidebar())
-        chat_head.append(self.panel_button)
+                            margin_start=28, margin_end=28,
+                            margin_top=14, margin_bottom=4)
+        self.chat_header_title = Gtk.Label(label="新会话", xalign=0)
+        self.chat_header_title.add_css_class("chat-header-title")
+        self.chat_header_title.set_ellipsize(Pango.EllipsizeMode.END)
+        self.chat_header_title.set_max_width_chars(38)
+        self.chat_header_title.set_valign(Gtk.Align.CENTER)
+        chat_head.append(self.chat_header_title)
+        self.chat_message_count = Gtk.Label(label="")
+        self.chat_message_count.add_css_class("message-count")
+        self.chat_message_count.set_valign(Gtk.Align.CENTER)
+        chat_head.append(self.chat_message_count)
         title_spacer = Gtk.Box()
         title_spacer.set_hexpand(True)
         chat_head.append(title_spacer)
         self.status_label = Gtk.Label(label="", xalign=1)
         self.status_label.add_css_class("chat-preview")
-        self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.status_label.set_max_width_chars(36)
         self.status_label.set_visible(False)
         chat_area.append(chat_head)
 
@@ -3683,12 +3882,13 @@ class MainWindow(Gtk.ApplicationWindow):
         messages_scroll.set_vexpand(True)
         messages_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.messages_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
-                                    margin_start=32, margin_end=32,
-                                    margin_top=20, margin_bottom=20)
+                                    margin_start=56, margin_end=56,
+                                    margin_top=18, margin_bottom=20)
         messages_scroll.set_child(self.messages_box)
         self.messages_scroll = messages_scroll
 
         messages_overlay = Gtk.Overlay()
+        messages_overlay.add_css_class("messages-area")
         messages_overlay.set_vexpand(True)
         messages_overlay.set_child(messages_scroll)
         self.messages_fade_top = Gtk.Box()
@@ -3697,14 +3897,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self.messages_fade_top.set_can_target(False)
         self.messages_fade_top.set_size_request(-1, 44)
         self.messages_fade_top.set_opacity(0)
-        messages_overlay.add_overlay(self.messages_fade_top)
         self.messages_fade_bottom = Gtk.Box()
         self.messages_fade_bottom.add_css_class("messages-fade-bottom")
         self.messages_fade_bottom.set_valign(Gtk.Align.END)
         self.messages_fade_bottom.set_can_target(False)
         self.messages_fade_bottom.set_size_request(-1, 44)
         self.messages_fade_bottom.set_opacity(0)
-        messages_overlay.add_overlay(self.messages_fade_bottom)
         self.messages_overlay = messages_overlay
         self.chat_stack.add_named(messages_overlay, "chat")
         self.chat_stack.add_named(self._build_empty_page(), "empty")
@@ -3770,10 +3968,10 @@ class MainWindow(Gtk.ApplicationWindow):
 
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
                            margin_start=2, margin_end=2)
-        self.thinking_toggle = make_pill_toggle("深度思考", "applications-science-symbolic")
+        self.thinking_toggle = make_pill_toggle("深度思考", "deep-think-symbolic")
         self.thinking_toggle.set_active(True)
         controls.append(self.thinking_toggle)
-        self.search_toggle = make_pill_toggle("智能搜索", "web-browser-symbolic")
+        self.search_toggle = make_pill_toggle("智能搜索", "globe-symbolic")
         self.search_toggle.set_active(True)
         controls.append(self.search_toggle)
 
@@ -3783,7 +3981,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.attach_button = Gtk.Button()
         attach_image = Gtk.Image.new_from_icon_name("mail-attachment-symbolic")
-        attach_image.set_pixel_size(20)
+        attach_image.set_pixel_size(22)
         self.attach_button.set_child(attach_image)
         self.attach_button.add_css_class("attach-flat")
         self.attach_button.set_tooltip_text("添加文件或图片（也可拖拽 / Ctrl+V 粘贴图片）")
@@ -3805,8 +4003,8 @@ class MainWindow(Gtk.ApplicationWindow):
         controls.append(self.stop_button)
 
         self.send_button = Gtk.Button()
-        send_image = Gtk.Image.new_from_icon_name("go-up-symbolic")
-        send_image.set_pixel_size(20)
+        send_image = Gtk.Image.new_from_icon_name("arrow-up-symbolic")
+        send_image.set_pixel_size(22)
         self.send_button.set_child(send_image)
         self.send_button.add_css_class("send-circle")
         self.send_button.add_css_class("send-idle")
@@ -3843,9 +4041,6 @@ class MainWindow(Gtk.ApplicationWindow):
         title.add_css_class("empty-title")
         row.append(title)
         page.append(row)
-        subtitle = Gtk.Label(label="从一句话开始，或者拖一个文件进来")
-        subtitle.add_css_class("empty-subtitle")
-        page.append(subtitle)
         return page
 
     def _on_input_changed(self, buffer):
@@ -3886,7 +4081,9 @@ class MainWindow(Gtk.ApplicationWindow):
         return f"{now.year}年{now.month}月{now.day}日 · {weekdays[now.weekday()]}"
 
     def _refresh_date(self):
-        self.date_label.set_text(self._today_label())
+        label = getattr(self, "date_label", None)
+        if label is not None:
+            label.set_text(self._today_label())
         return True
 
     def _scroll_chat_bottom(self):
@@ -3902,12 +4099,6 @@ class MainWindow(Gtk.ApplicationWindow):
             self.search_entry.grab_focus()
         elif self.search_entry.get_text():
             self.search_entry.set_text("")
-
-    def _toggle_sidebar(self):
-        visible = not self.sidebar_widget.get_visible()
-        self.sidebar_widget.set_visible(visible)
-        self.sidebar_visible = visible
-        self.panel_button.set_visible(not visible)
 
     def _install_drop_target(self):
         try:
@@ -4040,6 +4231,12 @@ class MainWindow(Gtk.ApplicationWindow):
         GLib.timeout_add(160, self._scroll_bottom)
 
     def _on_global_key(self, _controller, keyval, _keycode, state):
+        if (Gdk.keyval_to_lower(keyval) == Gdk.KEY_k
+                and (state & Gdk.ModifierType.CONTROL_MASK)
+                and not (state & Gdk.ModifierType.SHIFT_MASK)):
+            self.search_entry.set_visible(True)
+            self.search_entry.grab_focus()
+            return True
         shortcut = self.settings.get("google_shortcut") or DEFAULT_GOOGLE_SHORTCUT
         try:
             expected_key = int(shortcut.get("keyval"))
@@ -4458,6 +4655,9 @@ class MainWindow(Gtk.ApplicationWindow):
         row = Gtk.ListBoxRow()
         row.set_selectable(False)
         row.set_activatable(False)
+        row.set_can_focus(False)
+        row.set_focus_on_click(False)
+        row.add_css_class("group-row")
         label = Gtk.Label(label=title, xalign=0)
         label.add_css_class("group-header")
         row.set_child(label)
@@ -5223,6 +5423,8 @@ class MainWindow(Gtk.ApplicationWindow):
         label = getattr(row, "title_label", None)
         if label is not None:
             label.set_text(title)
+        if str(getattr(self, "chat_id", "")) == str(getattr(row, "chat_id", "")):
+            self._update_chat_header(title, len(self.message_views))
         self.status_label.set_text("已重命名")
         return False
 
@@ -5292,6 +5494,34 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             self.open_chat(session_id, getattr(row, "chat_title", None))
 
+    def _open_current_chat_actions(self, _button=None):
+        chat_id = getattr(self, "chat_id", None)
+        if not chat_id:
+            return
+        for row in self._chat_rows():
+            if str(getattr(row, "chat_id", "")) != str(chat_id):
+                continue
+            menu = getattr(row, "more_button", None)
+            if menu is None:
+                return
+            try:
+                menu.popup()
+            except Exception:
+                try:
+                    menu.set_active(True)
+                except Exception:
+                    pass
+            return
+
+    def _update_chat_header(self, title=None, count=None):
+        if not hasattr(self, "chat_header_title"):
+            return
+        if title is not None:
+            self.chat_header_title.set_text(title or "新会话")
+        if count is not None:
+            self.chat_message_count.set_text(
+                f"{count} 条消息" if count else "")
+
     def _render_demo(self, chat_id):
         chat = next((c for c in self.demo_conversations if c["id"] == chat_id), None)
         if chat is None:
@@ -5299,6 +5529,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.chat_id = None
         self.last_message_id = None
         transition = self._begin_chat_transition()
+        self._update_chat_header(chat.get("title") or "新会话",
+                                 len(chat.get("messages") or []))
         self._clear_messages(show_empty=False)
         for message in chat["messages"]:
             self._append_message(message["role"], message["text"],
@@ -5464,13 +5696,13 @@ class MainWindow(Gtk.ApplicationWindow):
         return False
 
     def _update_theme_icon(self) -> None:
-        icon_name = ("weather-clear-symbolic" if self._theme_dark
-                     else "weather-clear-night-symbolic")
+        icon_name = "weather-clear-symbolic"
         image = Gtk.Image.new_from_icon_name(icon_name)
         image.set_pixel_size(18)
         self.theme_button.set_child(image)
-        self.theme_button.set_tooltip_text(
-            "切换到浅色主题" if self._theme_dark else "切换到深色主题")
+        theme_hint = ("切换到浅色主题" if self._theme_dark
+                      else "切换到深色主题")
+        self.theme_button.set_tooltip_text(theme_hint)
 
     def _toggle_theme(self, *_args) -> None:
         self.set_theme("light" if self._theme_dark else "dark")
@@ -5521,6 +5753,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._clear_attachments()
         self._finish_chat_transition()
         self._clear_messages()
+        self._update_chat_header("新会话", 0)
         self.status_label.set_text("")
         self.chat_list.unselect_all()
         self.input_view.grab_focus()
@@ -6267,6 +6500,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.cancel_event.clear()
         if not self.demo:
             self._promote_current_chat_row()
+        self._update_chat_header(count=len(self.message_views))
         # 布局完成后多滚动几次，确保消息发出后立刻看到自己刚发的消息。
         self._scroll_bottom()
         GLib.timeout_add(40, self._scroll_bottom)
@@ -6687,6 +6921,7 @@ class MainWindow(Gtk.ApplicationWindow):
     # -- 历史 ---------------------------------------------------------------
     def open_chat(self, chat_id: str, title: str | None = None):
         self.chat_id = chat_id
+        self._update_chat_header(title or "会话", None)
         self.status_label.set_text("正在加载历史…")
 
         def work():
@@ -6712,6 +6947,7 @@ class MainWindow(Gtk.ApplicationWindow):
                                  images=message.get("files"))
             if message["role"] == "assistant" and isinstance(message.get("id"), int):
                 self.last_message_id = message["id"]
+        self._update_chat_header(count=len(messages))
         if not messages and hasattr(self, "chat_stack"):
             self.chat_stack.set_visible_child_name("empty")
         if transition is not None:
