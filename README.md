@@ -27,7 +27,22 @@
 
 GitHub Releases 提供 Linux x86_64 AppImage：
 
-- https://github.com/keithubyte/tinywhale/releases/tag/v1.4.1
+- https://github.com/keithubyte/tinywhale/releases/tag/v1.5.0
+
+### 运行依赖
+
+AppImage 不内置 GTK / Python / WebKit，需系统提供：
+
+```bash
+sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
+```
+
+数学公式渲染额外使用系统 Node.js + MathJax；未安装时公式会降级为 Unicode：
+
+```bash
+sudo apt install nodejs npm
+sudo npm install -g mathjax-full
+```
 
 ## 直接运行（免安装）
 

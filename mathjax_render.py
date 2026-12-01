@@ -5,6 +5,7 @@ import atexit
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 
@@ -17,7 +18,10 @@ from gi.repository import GdkPixbuf, Gtk  # noqa: E402
 
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-NODE = os.path.join(ROOT, "vendor", "node", "node")
+NODE = (os.environ.get("DSD_NODE")
+        or os.path.join(ROOT, "vendor", "node", "node"))
+if not os.path.exists(NODE):
+    NODE = shutil.which("node") or NODE
 HELPER = os.path.join(ROOT, "vendor", "mathjax-node", "render.js")
 WORKDIR = os.path.join(ROOT, "vendor", "mathjax-node")
 
@@ -44,16 +48,33 @@ def _stop():
 atexit.register(_stop)
 
 
+def _node_environment():
+    env = os.environ.copy()
+    if not env.get("NODE_PATH"):
+        npm = shutil.which("npm")
+        if npm:
+            try:
+                root = subprocess.check_output(
+                    [npm, "root", "-g"], text=True,
+                    stderr=subprocess.DEVNULL, timeout=5).strip()
+                if root:
+                    env["NODE_PATH"] = root
+            except Exception:
+                pass
+    return env
+
+
 def _ensure_process():
     global _process
     if _process is not None and _process.poll() is None:
         return _process
-    if not (os.path.exists(NODE) and os.path.exists(HELPER)):
+    if not (NODE and os.path.exists(NODE) and os.path.exists(HELPER)):
         return None
     try:
         _process = subprocess.Popen(
             [NODE, HELPER],
             cwd=WORKDIR,
+            env=_node_environment(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
