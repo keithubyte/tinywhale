@@ -271,29 +271,96 @@ def parse_sse(lines: Iterator[bytes]):
       {"p":"response/fragments","o":"APPEND","v":[{"type":"THINK","content":"..."}]}
       {"p":"response/fragments/-1/content","o":"APPEND","v":"..."}
       {"v":"..."}                     # 追加到当前 path
+
+    搜索/工具调用时服务端可能再次发送完整 snapshot。这里按快照内容与已输出
+    内容的最长公共前缀做差量，避免整段回答被重复拼接。
     """
     frag_types: list[str] = []
     active_path: Optional[str] = None
     meta: dict = {"search_results": []}
     sources: list[dict] = meta["search_results"]
+    response_emitted = ""
+    thinking_emitted = ""
 
-    def add_fragments(frags):
+    def register_fragment(frag):
+        kind = frag.get("type") or "RESPONSE"
+        kind_upper = str(kind).upper()
+        frag_types.append(kind)
+        if kind_upper in ("TOOL_SEARCH", "SEARCH"):
+            for result in frag.get("results") or []:
+                if isinstance(result, dict):
+                    sources.append(_normalize_source(result, len(sources) + 1))
+        content = frag.get("content")
+        if (isinstance(content, str) and content
+                and kind_upper in ("RESPONSE", "THINK")):
+            return kind, content
+        return None
+
+    def collect_fragments(frags):
+        response_parts = []
+        thinking_parts = []
         for frag in frags or []:
             if not isinstance(frag, dict):
                 continue
-            kind = frag.get("type") or "RESPONSE"
-            kind_upper = str(kind).upper()
-            frag_types.append(kind)
-            if kind_upper in ("TOOL_SEARCH", "SEARCH"):
-                for result in frag.get("results") or []:
-                    if isinstance(result, dict):
-                        sources.append(_normalize_source(result, len(sources) + 1))
-            content = frag.get("content")
-            if isinstance(content, str) and content:
-                # TOOL_SEARCH 的 content 是「搜索到 N 个网页」之类的进度提示，
-                # 只保留真正的回答和思考片段，避免把进度文字拼进正文。
-                if kind_upper in ("RESPONSE", "THINK"):
-                    yield kind, content
+            item = register_fragment(frag)
+            if item is None:
+                continue
+            kind, content = item
+            if str(kind).upper() == "THINK":
+                thinking_parts.append(content)
+            else:
+                response_parts.append(content)
+        return "".join(response_parts), "".join(thinking_parts)
+
+    def append_fragments(frags):
+        nonlocal response_emitted, thinking_emitted
+        for frag in frags or []:
+            if not isinstance(frag, dict):
+                continue
+            item = register_fragment(frag)
+            if item is None:
+                continue
+            kind, content = item
+            if str(kind).upper() == "THINK":
+                thinking_emitted += content
+            else:
+                response_emitted += content
+            yield kind, content
+
+    def common_prefix_length(left: str, right: str) -> int:
+        limit = min(len(left), len(right))
+        index = 0
+        while index < limit and left[index] == right[index]:
+            index += 1
+        return index
+
+    def snapshot_delta(frags):
+        nonlocal response_emitted, thinking_emitted
+        full_response, full_thinking = collect_fragments(frags)
+        response_start = 0
+        thinking_start = 0
+        if response_emitted:
+            if full_response.startswith(response_emitted):
+                response_start = len(response_emitted)
+            elif response_emitted.startswith(full_response):
+                response_start = len(full_response)
+            else:
+                response_start = common_prefix_length(
+                    response_emitted, full_response)
+        if thinking_emitted:
+            if full_thinking.startswith(thinking_emitted):
+                thinking_start = len(thinking_emitted)
+            elif thinking_emitted.startswith(full_thinking):
+                thinking_start = len(full_thinking)
+            else:
+                thinking_start = common_prefix_length(
+                    thinking_emitted, full_thinking)
+        response_emitted = full_response
+        thinking_emitted = full_thinking
+        if full_thinking[thinking_start:]:
+            yield "THINK", full_thinking[thinking_start:]
+        if full_response[response_start:]:
+            yield "RESPONSE", full_response[response_start:]
 
     def type_at(path: str) -> str:
         try:
@@ -302,15 +369,20 @@ def parse_sse(lines: Iterator[bytes]):
             return frag_types[-1] if frag_types else "RESPONSE"
 
     def apply(path: str, op: Optional[str], v):
+        nonlocal response_emitted, thinking_emitted
         if op == "BATCH" and isinstance(v, list):
             for sub in v:
                 if isinstance(sub, dict) and "p" in sub:
                     yield from apply(f"{path}/{sub['p']}", sub.get("o"), sub.get("v"))
         elif path.endswith("fragments") and isinstance(v, list):
-            yield from add_fragments(v)
+            yield from append_fragments(v)
         elif path.endswith("/content") and isinstance(v, str) and op in (None, "APPEND"):
             kind = type_at(path)
             if str(kind).upper() in ("RESPONSE", "THINK"):
+                if str(kind).upper() == "THINK":
+                    thinking_emitted += v
+                else:
+                    response_emitted += v
                 yield kind, v
         elif path.endswith("/results") and isinstance(v, list):
             for result in v:
@@ -342,7 +414,7 @@ def parse_sse(lines: Iterator[bytes]):
             for key in ("parent_id", "request_message_id"):
                 if isinstance(response.get(key), int):
                     meta["parent_id"] = response[key]
-            yield from add_fragments(response.get("fragments"))
+            yield from snapshot_delta(response.get("fragments"))
             active_path = "response/fragments/-1/content"
             continue
 
