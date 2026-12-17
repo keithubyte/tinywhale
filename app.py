@@ -57,7 +57,7 @@ import share_image  # noqa: E402
 
 APP_NAME = "TinyWhale"
 APP_NAME_CN = "小鲸鱼"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 BASE_URL = "https://chat.deepseek.com"
 CONFIG_DIR = os.environ.get("DSD_CONFIG_DIR") or os.path.join(
     GLib.get_user_config_dir(), "deepseek-native")
@@ -5634,6 +5634,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _append_message(self, role, text="", reasoning="", message_id=None,
                         parent_id=None, sources=None, images=None) -> MessageView:
+        if role == "assistant":
+            text = self._collapse_trailing_repeat(text or "")
         callbacks = {"on_copy": self._copy_message}
         if role == "assistant":
             callbacks["on_share"] = self._share_chat
@@ -6813,12 +6815,58 @@ class MainWindow(Gtk.ApplicationWindow):
         self.last_message_id = mid
         return False
 
+    @staticmethod
+    def _collapse_trailing_repeat(text: str) -> str:
+        """清理整段回答末尾被重复渲染/推送的连续块。"""
+        if not text or len(text) < 600:
+            return text
+        n = len(text)
+        for size in range(n // 2, 299, -1):
+            second = text[n - size:]
+            first_pos = text.find(second, 0, n - size)
+            if first_pos < 0:
+                continue
+            # 只处理几乎紧接着的重复（最多允许一个空行作为间隔）。
+            if n - size <= first_pos + size + 200:
+                return text[:n - size].rstrip() + "\n"
+        return text
+
+    @staticmethod
+    def _merge_stream_chunk(current: str, delta: str) -> str:
+        """抵御服务端重复快照/重复增量，避免整段回答被拼接两次。"""
+        if not delta:
+            return current
+        # 完整重复，或再次发送了「已有全文 + 新内容」。
+        if delta == current:
+            return current
+        if len(delta) >= 40 and current.startswith(delta):
+            return current
+        if len(delta) >= 40 and delta.startswith(current):
+            return delta
+        if len(delta) >= 60 and delta in current:
+            return current
+        # 尾部与增量开头发生大段重叠时，只补足未重叠部分。
+        if len(delta) >= 24:
+            limit = min(len(current), len(delta))
+            for size in range(limit, 23, -1):
+                if current.endswith(delta[:size]):
+                    return current + delta[size:]
+        return current + delta
+
     def _on_delta(self, text, is_think):
         if is_think:
-            self.stream_reasoning += text
+            merged = self._merge_stream_chunk(self.stream_reasoning, text)
+            if merged != self.stream_reasoning + text:
+                print("[stream] skipped duplicated thinking chunk",
+                      file=sys.stderr, flush=True)
+            self.stream_reasoning = merged
             self.status_label.set_text("正在思考…")
         else:
-            self.stream_text += text
+            merged = self._merge_stream_chunk(self.stream_text, text)
+            if merged != self.stream_text + text:
+                print("[stream] skipped duplicated answer chunk",
+                      file=sys.stderr, flush=True)
+            self.stream_text = merged
             self.status_label.set_text("正在生成…")
         self._queue_render()
         return False
@@ -6852,6 +6900,11 @@ class MainWindow(Gtk.ApplicationWindow):
         if not self.streaming:
             return False
         self.streaming = False
+        deduped = self._collapse_trailing_repeat(self.stream_text)
+        if deduped != self.stream_text:
+            print("[stream] collapsed trailing repeated answer block",
+                  file=sys.stderr, flush=True)
+            self.stream_text = deduped
         self.send_button.set_visible(True)
         self.stop_button.set_visible(False)
         self._update_send_sensitive()

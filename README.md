@@ -12,10 +12,10 @@
 
 ## 下载
 
-最新版本：**1.5.0（超精简版，约 3.3 MB）**
+最新版本：**1.5.1（超精简版，约 3.3 MB）**
 
 - Releases：https://github.com/keithubyte/tinywhale/releases
-- 直接下载：https://github.com/keithubyte/tinywhale/releases/tag/v1.5.0
+- 直接下载：https://github.com/keithubyte/tinywhale/releases/tag/v1.5.1
 
 ```bash
 chmod +x TinyWhale-x86_64.AppImage
